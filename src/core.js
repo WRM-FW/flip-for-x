@@ -89,7 +89,8 @@ function makeParser(onItem, onPartial, done) {
       }
       let body = buf.slice(h.index + h[0].length, next ? next.index : undefined).replace(/^\n/, '').replace(/\s+$/, '');
       body = stripLeak(body);
-      if (!body) return;
+      // Haiku 判辱骂时偶尔只给「@@<id> BLOCK」不带译文：判定照样回调（text 为空），译文由调用方另找
+      if (!body && h[2] !== 'BLOCK') return;
       done.add(id);
       onItem(id, { text: body, abusive: h[2] === 'BLOCK' });
     });

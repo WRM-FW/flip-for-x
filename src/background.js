@@ -91,9 +91,11 @@ chrome.runtime.onConnect.addListener((port) => {
     const sent = new Set();
     const byId = new Map(msg.items.map((it) => [it.id, it]));
     const bad = new Set();
-    const post = (type, id, r) => { try { port.postMessage({ type, req: msg.req, id, ...r }); } catch {} };
+    const flagged = new Set(); // 判了辱骂的：之后不论谁译出来（重译、Google），都按辱骂推
+    const post = (type, id, r) => { try { port.postMessage({ type, req: msg.req, id, ...r, abusive: r.abusive || flagged.has(id) }); } catch {} };
     const emit = (id, r) => {
       if (sent.has(id)) return;
+      if (!r.text) { if (r.abusive) flagged.add(id); bad.add(id); return; } // 只有判定没有译文：记下判定，下面重译
       if (wrongLang(byId.get(id), r.text)) { bad.add(id); return; } // 不推到页面，下面重译
       sent.add(id);
       post('item', id, r);
@@ -114,8 +116,10 @@ chrome.runtime.onConnect.addListener((port) => {
     }
     const missing = msg.items.filter((it) => !sent.has(it.id));
     await Promise.all(missing.map(async (it) => {
-      try { emit(it.id, { text: await googleTranslate(it.text, it.to), abusive: false }); } catch {}
+      try { emit(it.id, { text: await googleTranslate(it.text, it.to), abusive: flagged.has(it.id) }); } catch {}
     }));
+    // 判了辱骂但谁都没译出来（重译和 Google 都失败）：照样推一条按辱骂隐藏，正文用原文
+    for (const id of flagged) if (!sent.has(id)) { sent.add(id); post('item', id, { text: byId.get(id).text, abusive: true }); }
     try { port.postMessage({ type: 'done', req: msg.req, error: missing.length ? error : undefined }); } catch {}
   });
 });
