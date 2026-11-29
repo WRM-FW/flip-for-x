@@ -3,7 +3,7 @@
   if (window.__xbtLoaded) return;
   window.__xbtLoaded = true;
 
-  const S = { readOn: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: new Set() };
+  const S = { readOn: true, readZhEn: true, readEnZh: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: new Set() };
 
   // ---------------- 语言判断 ----------------
   const HAN = /[㐀-鿿豈-﫿]/g;
@@ -32,8 +32,14 @@
     if (c.w >= 2) return 'zh';
     return null;
   }
+  // 方向开关过滤：to='en' 是中文→英文，to='zh' 是英文→中文；关掉的方向返回 null（不翻译）
+  function gated(to) {
+    if (to === 'en' && !S.readZhEn) return null;
+    if (to === 'zh' && !S.readEnZh) return null;
+    return to;
+  }
   function direction(el, text) {
-    return directionFor((el.getAttribute('lang') || '').toLowerCase(), text);
+    return gated(directionFor((el.getAttribute('lang') || '').toLowerCase(), text));
   }
   function directionFor(lang, text) {
     if (lang.startsWith('ja') || lang.startsWith('ko')) return null;
@@ -131,6 +137,20 @@
     return c;
   }
 
+  // 深色模式下译文与背景融合的原因：X 的正文颜色挂在正文内部的 span 上（React Native Web 生成的类），
+  // 容器 div 本身继承到的颜色在深色模式下仍是深色。译文是拍平后的纯文本节点、没有那些 span，
+  // 只复制容器 className 不够，必须把原文文本的实际计算颜色显式写到译文节点上。
+  function sourceColor(el) {
+    let node = el;
+    const inner = [...el.querySelectorAll('span')].find((s) => s.textContent.trim());
+    if (inner) node = inner;
+    try { return getComputedStyle(node).color || ''; } catch { return ''; }
+  }
+  function paintOut(el, out) {
+    const c = sourceColor(el);
+    if (c) out.style.color = c;
+  }
+
   function outFor(el) {
     let out = el.__xbtOut;
     if (out && out.isConnected) return out;
@@ -162,6 +182,7 @@
     const out = outFor(el);
     out.className = el.className;
     out.classList.remove('xbt-hide', 'xbt-pending'); // 流式译文会多次 render，此时原文已带隐藏类，不能抄过来
+    paintOut(el, out);
     out.setAttribute('dir', 'auto');
     out.setAttribute('lang', job.to === 'en' ? 'en' : 'zh-CN');
     out.classList.add('xbt-out');
@@ -322,7 +343,7 @@
     for (const it of list) {
       if (!it.text || it.text.length < 2) continue;
       if (it.author && S.keepAuthors.has(it.author.toLowerCase())) continue;
-      const to = directionFor((it.lang || '').toLowerCase(), it.text);
+      const to = gated(directionFor((it.lang || '').toLowerCase(), it.text));
       if (!to) continue;
       const key = keyOf(to, it.text);
       if (cache.has(key) || waiting.has(key)) continue;
@@ -403,8 +424,11 @@
     document.querySelectorAll('button[data-testid="tweet-text-show-more-link"]').forEach((b) => {
       if (S.readOn && !seen.has(b)) { seen.add(b); io.observe(b); }
     });
-    // 清掉宿主已经消失的译文节点
-    document.querySelectorAll('[data-xbt="tr"]').forEach((o) => { if (!o.__xbtFor || !o.__xbtFor.isConnected) o.remove(); });
+    // 清掉宿主已经消失的译文节点；存活的顺带按原文当前颜色刷新一遍（切换深/浅主题后译文颜色跟上）
+    document.querySelectorAll('[data-xbt="tr"]').forEach((o) => {
+      if (!o.__xbtFor || !o.__xbtFor.isConnected) o.remove();
+      else paintOut(o.__xbtFor, o);
+    });
   }
 
   const dirty = new Set();
@@ -469,7 +493,8 @@
   function replyingToChinese(comp) {
     const tt = replyTarget(comp);
     if (!tt) return false;
-    return direction(tt, extract(tt).text) === 'en';
+    // 这里判断的是对方原文的语言，不受阅读方向开关影响，所以用未过滤的 directionFor
+    return directionFor((tt.getAttribute('lang') || '').toLowerCase(), extract(tt).text) === 'en';
   }
 
   function setEditorText(ed, text) {
@@ -606,19 +631,23 @@
   function applyReadMode() {
     document.documentElement.classList.toggle('xbt-off', !S.readOn);
     document.documentElement.classList.toggle('xbt-noblock', !S.blockOn);
+    // 某方向刚被关掉：已经译成该方向的帖子恢复原文
+    document.querySelectorAll(SEL).forEach((el) => {
+      if (el.__xbtJob && ((el.__xbtJob.to === 'en' && !S.readZhEn) || (el.__xbtJob.to === 'zh' && !S.readEnZh))) unrender(el);
+    });
     if (S.readOn) document.querySelectorAll(SEL).forEach((el) => { if (el.__xbtVisible) { el.__xbtSrc = null; process(el); } });
   }
 
-  chrome.storage.local.get({ readOn: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: [] }, (v) => {
+  chrome.storage.local.get({ readOn: true, readZhEn: true, readEnZh: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: [] }, (v) => {
     Object.assign(S, v, { keepAuthors: new Set(v.keepAuthors.map((a) => a.toLowerCase())) });
     applyReadMode();
     scan();
     mo.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
   chrome.storage.onChanged.addListener((ch) => {
-    for (const k of ['readOn', 'replyOn', 'blockOn', 'keepOrig', 'replyLang']) if (ch[k]) S[k] = ch[k].newValue;
+    for (const k of ['readOn', 'readZhEn', 'readEnZh', 'replyOn', 'blockOn', 'keepOrig', 'replyLang']) if (ch[k]) S[k] = ch[k].newValue;
     if (ch.keepAuthors) S.keepAuthors = new Set((ch.keepAuthors.newValue || []).map((a) => a.toLowerCase()));
-    if (ch.readOn || ch.blockOn || ch.keepAuthors) applyReadMode();
+    if (ch.readOn || ch.readZhEn || ch.readEnZh || ch.blockOn || ch.keepAuthors) applyReadMode();
     if (ch.keepOrig || ch.replyOn) keepChips();
     if (ch.keepAuthors || ch.readOn) profileEntry();
   });
