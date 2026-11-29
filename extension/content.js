@@ -3,7 +3,13 @@
   if (window.__xbtLoaded) return;
   window.__xbtLoaded = true;
 
-  const S = { readOn: true, readZhEn: true, readEnZh: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: new Set() };
+  const S = { readOn: true, readZhEn: true, readEnZh: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', zhScript: 'off', keepAuthors: new Set() };
+
+  // 简繁本地转换（zhconvert.js 提供字表，纯本地替换、不走模型）：按设置把中文文本转成简体/繁体
+  function scriptConvert(text) {
+    if (S.zhScript === 'off' || !window.XBT_ZH || !text) return text;
+    return S.zhScript === 'simp' ? window.XBT_ZH.toSimp(text) : window.XBT_ZH.toTrad(text);
+  }
 
   // ---------------- 语言判断 ----------------
   const HAN = /[㐀-鿿豈-﫿]/g;
@@ -256,7 +262,7 @@
   function apply(el, key, r) {
     el.classList.remove('xbt-pending');
     if (!el.__xbtJob || el.__xbtJob.key !== key) return;
-    el.__xbtJob.tr = r.text;
+    el.__xbtJob.tr = el.__xbtJob.to === 'zh' ? scriptConvert(r.text) : r.text; // 译成中文的按简繁设置本地转
     el.__xbtJob.ents = r.ents;
     render(el);
     if (r.abusive) block(el, key);
@@ -362,7 +368,20 @@
     if (S.keepAuthors.size && S.keepAuthors.has(authorOf(el))) return unrender(el);
     if (el.parentElement && el.parentElement.querySelector(':scope > button[data-testid="tweet-text-show-more-link"]')) return; // 长帖等自动展开后再翻
     const to = direction(el, text);
-    if (!to) return;
+    if (!to) {
+      // 不走模型时，中文帖可按简繁设置本地直转（纯字表替换，不调模型）
+      if (S.zhScript !== 'off' && window.XBT_ZH && detect(text) === 'en') {
+        const conv = S.zhScript === 'simp'
+          ? (window.XBT_ZH.hasTrad(text) ? window.XBT_ZH.toSimp(text) : null)
+          : (window.XBT_ZH.hasSimp(text) ? window.XBT_ZH.toTrad(text) : null);
+        if (conv && conv !== text) {
+          const key = 'zhl' + S.zhScript + keyOf('zh', text);
+          el.__xbtJob = { key, to: 'zh', links, tr: null };
+          apply(el, key, { text: conv, abusive: false });
+        }
+      }
+      return;
+    }
     const key = keyOf(to, text);
     el.__xbtJob = { key, to, links, tr: null };
     const hit = cache.get(key);
@@ -638,16 +657,16 @@
     if (S.readOn) document.querySelectorAll(SEL).forEach((el) => { if (el.__xbtVisible) { el.__xbtSrc = null; process(el); } });
   }
 
-  chrome.storage.local.get({ readOn: true, readZhEn: true, readEnZh: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: [] }, (v) => {
+  chrome.storage.local.get({ readOn: true, readZhEn: true, readEnZh: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', zhScript: 'off', keepAuthors: [] }, (v) => {
     Object.assign(S, v, { keepAuthors: new Set(v.keepAuthors.map((a) => a.toLowerCase())) });
     applyReadMode();
     scan();
     mo.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
   chrome.storage.onChanged.addListener((ch) => {
-    for (const k of ['readOn', 'readZhEn', 'readEnZh', 'replyOn', 'blockOn', 'keepOrig', 'replyLang']) if (ch[k]) S[k] = ch[k].newValue;
+    for (const k of ['readOn', 'readZhEn', 'readEnZh', 'replyOn', 'blockOn', 'keepOrig', 'replyLang', 'zhScript']) if (ch[k]) S[k] = ch[k].newValue;
     if (ch.keepAuthors) S.keepAuthors = new Set((ch.keepAuthors.newValue || []).map((a) => a.toLowerCase()));
-    if (ch.readOn || ch.readZhEn || ch.readEnZh || ch.blockOn || ch.keepAuthors) applyReadMode();
+    if (ch.readOn || ch.readZhEn || ch.readEnZh || ch.blockOn || ch.keepAuthors || ch.zhScript) applyReadMode();
     if (ch.keepOrig || ch.replyOn) keepChips();
     if (ch.keepAuthors || ch.readOn) profileEntry();
   });

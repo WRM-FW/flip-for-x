@@ -106,6 +106,8 @@
       <label class="row"><span class="t">阅读翻译<small>两个方向可分别开关 · <kbd>Alt</kbd> <kbd>T</kbd></small></span><input type="checkbox" class="sw" id="readOn"></label>
       <label class="row"><span class="t sub">中文帖 → 英文<small>关掉后中文帖直接看原文</small></span><input type="checkbox" class="sw" id="readZhEn"></label>
       <label class="row"><span class="t sub">英文帖 → 中文<small>关掉后英文及其他语言帖直接看原文</small></span><input type="checkbox" class="sw" id="readEnZh"></label>
+      <div class="row"><span class="t">中文简繁<small id="zhScriptHint">中文按原文/译文原样显示</small></span>
+        <div class="seg" id="zhScript"><button data-v="off">关</button><button data-v="simp">简体</button><button data-v="trad">繁体</button></div></div>
       <label class="row"><span class="t">发送前中译英<small>发帖框里可点「保持原文」</small></span><input type="checkbox" class="sw" id="replyOn"></label>
       <div class="row"><span class="t">回复语言<small id="replyLangHint">对方写中文就回中文</small></span>
         <div class="seg" id="replyLang"><button data-v="follow">跟随对方</button><button data-v="en">总是英文</button></div></div>
@@ -155,24 +157,16 @@
       <div class="hint" style="padding:0 0 8px">每个供应商填名称、接口地址、模型、key（本机 Ollama 可不填 key）。加好后在下面「翻译服务顺序」里排序。</div>
     </div>
     <div class="card">
-      <div class="row" style="border:0;padding-bottom:2px"><span class="t">翻译服务顺序<small>从上到下依次调用，排在前面的失效后，后面的自动顶替，最后退 Google 翻译</small></span></div>
+      <div class="row" style="border:0;padding-bottom:2px"><span class="t">翻译服务顺序<small>从上到下依次调用，排在前面的失效后，后面的自动顶替，最后退 Google 翻译 · 只显示已配好的服务</small></span></div>
       <div id="chain"></div>
     </div>
-    <div class="hint" id="provHint">点服务名或上面的卡片是改它的配置；顺序在「翻译服务顺序」里用 ↑ ↓ 调整。没填 key 的服务会自动跳过。</div>
+    <div class="hint" id="provHint">点服务名或上面的卡片是改它的配置；顺序在「翻译服务顺序」里用 ↑ ↓ 调整。没配好的服务不会出现在顺序里，配好后自动进来。</div>
     <div class="act"><span id="status"></span><button id="test">测试连接</button></div>
   </section>
 </div>
 <datalist id="m-openai"><option value="gpt-6.2-sol"><option value="gpt-6.2-astra"><option value="gpt-5.6-luna"></datalist>
 <datalist id="m-gemini"><option value="gemini-3.8-flash"><option value="gemini-4-neon"><option value="gemini-4-carbon"></datalist>
 <datalist id="m-deepseek"><option value="deepseek-flash"><option value="deepseek-v4-pro"></datalist>
-<datalist id="b-custom">
-  <option value="https://openrouter.ai/api/v1">OpenRouter</option>
-  <option value="https://api.siliconflow.cn/v1">硅基流动</option>
-  <option value="https://dashscope.aliyuncs.com/compatible-mode/v1">阿里云百炼</option>
-  <option value="https://ark.cn-beijing.volces.com/api/v3">火山方舟</option>
-  <option value="https://api.moonshot.cn/v1">Kimi</option>
-  <option value="http://localhost:11434/v1">本机 Ollama</option>
-</datalist>
 <script src="popup.js"></script>
 </body>
 </html>

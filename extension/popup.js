@@ -3,7 +3,7 @@ const DEFAULTS = {
   provider: 'claude', readModel: 'claude-opus-5-5:fast', replyModel: 'claude-opus-5-5:fast', apiKey: '',
   openaiKey: '', openaiModel: 'gpt-6.2-sol', geminiKey: '', geminiModel: 'gemini-3.8-flash',
   deepseekKey: '', deepseekModel: 'deepseek-flash', customKey: '', customModel: '', customBase: '',
-  customProviders: [], serviceOrder: null,
+  customProviders: [], serviceOrder: null, zhScript: 'off',
 };
 const BUILTINS = ['claude', 'openai', 'gemini', 'deepseek'];
 const $ = (id) => document.getElementById(id);
@@ -97,6 +97,15 @@ function showReplyLang(v) {
   showSeg($('replyLang'), v);
   $('replyLangHint').textContent = v === 'follow' ? '对方写中文就回中文' : '一律翻成英文再发';
 }
+function showZhScript(v) {
+  showSeg($('zhScript'), v);
+  $('zhScriptHint').textContent = v === 'off' ? '中文按原文/译文原样显示' : '本地直接转换，不调用模型';
+}
+$('zhScript').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  cur = { ...cur, zhScript: b.dataset.v };
+  showZhScript(b.dataset.v); set({ zhScript: b.dataset.v });
+});
 $('replyLang').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   showReplyLang(b.dataset.v); set({ replyLang: b.dataset.v });
@@ -112,13 +121,22 @@ $('provider').addEventListener('click', (e) => {
   showProvider(b.dataset.v); set({ provider: b.dataset.v });
 });
 
-// ---------- 翻译服务顺序 ----------
+// ---------- 翻译服务顺序（只列已配好的；没配好的配好后自动进来） ----------
 function showChain() {
   const customs = migrateCustoms(cur);
   const order = buildOrder(cur, customs);
+  const visible = order.filter((id) => serviceReady(id, cur, customs));
   const box = $('chain');
   box.textContent = '';
-  order.forEach((id, i) => {
+  if (!visible.length) {
+    const e = document.createElement('div');
+    e.className = 'hint';
+    e.style.padding = '8px 0';
+    e.textContent = '还没有配好的服务。先给任意一个服务填上 key（自定义供应商填好接口地址和模型），它就会出现在这里排序。';
+    box.append(e);
+    return;
+  }
+  visible.forEach((id, i) => {
     const row = document.createElement('div');
     row.className = 'chain-row';
     const nm = document.createElement('span');
@@ -128,14 +146,13 @@ function showChain() {
     sub.textContent = serviceSub(id, cur, customs);
     nm.append(sub);
     const st = document.createElement('span');
-    const ready = serviceReady(id, cur, customs);
-    st.className = 'st' + (ready ? ' ok' : '');
-    st.textContent = ready ? '已配好' : '未配，跳过';
+    st.className = 'st ok';
+    st.textContent = '已配好';
     const up = document.createElement('button');
     up.className = 'mv'; up.textContent = '↑'; up.disabled = i === 0; up.title = '上移';
     up.addEventListener('click', () => move(id, -1));
     const dn = document.createElement('button');
-    dn.className = 'mv'; dn.textContent = '↓'; dn.disabled = i === order.length - 1; dn.title = '下移';
+    dn.className = 'mv'; dn.textContent = '↓'; dn.disabled = i === visible.length - 1; dn.title = '下移';
     dn.addEventListener('click', () => move(id, 1));
     const cfg = document.createElement('button');
     cfg.className = 'mv'; cfg.textContent = '✎'; cfg.title = '改这个服务的配置'; cfg.style.width = 'auto'; cfg.style.padding = '0 7px';
@@ -148,8 +165,11 @@ function move(id, d) {
   const customs = migrateCustoms(cur);
   const order = buildOrder(cur, customs);
   const i = order.indexOf(id);
-  const j = i + d;
-  if (i < 0 || j < 0 || j >= order.length) return;
+  if (i < 0) return;
+  // 与相邻的「已配好」服务交换位置，中间没配好的不占位
+  let j = i + d;
+  while (j >= 0 && j < order.length && !serviceReady(order[j], cur, customs)) j += d;
+  if (j < 0 || j >= order.length) return;
   [order[i], order[j]] = [order[j], order[i]];
   cur = { ...cur, serviceOrder: order };
   set({ serviceOrder: order });
@@ -205,15 +225,17 @@ function showCustoms() {
     hd.append(b, del);
     w.append(hd,
       fld('名称', c.name, 'name', c.id, { placeholder: '比如 硅基流动' }),
-      fld('接口地址', c.base, 'base', c.id, { placeholder: 'https://…/v1', list: 'b-custom' }),
+      fld('接口地址', c.base, 'base', c.id, { placeholder: 'https://…/v1' }),
       fld('模型', c.model, 'model', c.id, { placeholder: '比如 qwen-plus' }),
       fld('API key', c.key, 'key', c.id, { type: 'password', placeholder: 'sk-…（本地接口可空）' }));
     box.append(w);
   }
 }
+const addedIds = new Set(); // 本次打开设置后手动添加的，填完之前不被空栏清理误删
 $('addCustom').addEventListener('click', () => {
   const customs = migrateCustoms(cur);
   const c = { id: 'c' + Date.now().toString(36), name: `自定义 ${customs.length + 1}`, base: '', model: '', key: '' };
+  addedIds.add(c.id);
   const next = [...customs, c];
   saveCustoms(next, [...buildOrder(cur, next)]);
   showCustoms(); showChain();
@@ -248,11 +270,18 @@ $('addAuthor').addEventListener('keydown', (e) => {
 chrome.storage.local.get(DEFAULTS, (s) => {
   cur = { ...DEFAULTS, ...s };
   // 旧版单自定义配置首次打开设置时落盘迁移，后台也会做同样的迁移
-  const customs = migrateCustoms(s);
+  let customs = migrateCustoms(s);
   if (customs.length && !(Array.isArray(s.customProviders) && s.customProviders.length)) saveCustoms(customs, buildOrder(cur, customs));
+  // 空栏清理：接口/模型/key 全空的供应商不保留，需要时点「添加」再建（避免配完一个后自动多出一栏空白）
+  const kept = customs.filter((c) => c.base || c.model || c.key || addedIds.has(c.id));
+  if (kept.length !== customs.length) {
+    customs = kept;
+    saveCustoms(customs, buildOrder(cur, customs));
+  }
   for (const id of ['readOn', 'readZhEn', 'readEnZh', 'replyOn', 'blockOn']) $(id).checked = s[id] !== false;
   showTop(s);
   showReplyLang(s.replyLang);
+  showZhScript(s.zhScript || 'off');
   showAuthors(s.keepAuthors);
   showProvider(s.provider);
   $('readModel').value = s.readModel;
